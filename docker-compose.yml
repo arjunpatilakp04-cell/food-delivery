@@ -8,13 +8,14 @@ services:
     ports: ["127.0.0.1:5433:5432"]
     volumes:
       - pgdata:/var/lib/postgresql/data
-      - ./db/schema.sql:/docker-entrypoint-initdb.d/schema.sql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U app -d food"]
       interval: 5s
       retries: 10
   api:
     build: ./backend
+    environment:
+      JWT_SECRET: local-dev-secret-change-before-deploying
     ports: ["127.0.0.1:8000:8000"]
     depends_on:
       db:

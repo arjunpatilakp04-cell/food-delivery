@@ -1,18 +1,26 @@
-CREATE TABLE users (
+"""initial tables"""
+from alembic import op
+
+revision = "0001"
+down_revision = None
+
+# IF NOT EXISTS keeps the tables and data you already have
+TABLES = """
+CREATE TABLE IF NOT EXISTS users (
     id SERIAL PRIMARY KEY,
     name TEXT NOT NULL,
     email TEXT NOT NULL UNIQUE,
     password_hash TEXT NOT NULL,
     role TEXT NOT NULL CHECK (role IN ('customer','restaurant','driver','admin'))
 );
-CREATE TABLE restaurants (
+CREATE TABLE IF NOT EXISTS restaurants (
     id SERIAL PRIMARY KEY,
     owner_id INT NOT NULL REFERENCES users(id),
     name TEXT NOT NULL,
     address TEXT NOT NULL,
     is_open BOOLEAN NOT NULL DEFAULT TRUE
 );
-CREATE TABLE menu_items (
+CREATE TABLE IF NOT EXISTS menu_items (
     id SERIAL PRIMARY KEY,
     restaurant_id INT NOT NULL REFERENCES restaurants(id),
     name TEXT NOT NULL,
@@ -20,7 +28,7 @@ CREATE TABLE menu_items (
     is_veg BOOLEAN NOT NULL,
     is_available BOOLEAN NOT NULL DEFAULT TRUE
 );
-CREATE TABLE orders (
+CREATE TABLE IF NOT EXISTS orders (
     id SERIAL PRIMARY KEY,
     customer_id INT NOT NULL REFERENCES users(id),
     restaurant_id INT NOT NULL REFERENCES restaurants(id),
@@ -30,17 +38,29 @@ CREATE TABLE orders (
     total NUMERIC(10,2) NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-CREATE TABLE order_items (
+CREATE TABLE IF NOT EXISTS order_items (
     order_id INT NOT NULL REFERENCES orders(id),
     menu_item_id INT NOT NULL REFERENCES menu_items(id),
     quantity INT NOT NULL CHECK (quantity > 0),
     unit_price NUMERIC(10,2) NOT NULL,
     PRIMARY KEY (order_id, menu_item_id)
 );
-CREATE TABLE payments (
+CREATE TABLE IF NOT EXISTS payments (
     id SERIAL PRIMARY KEY,
     order_id INT NOT NULL REFERENCES orders(id),
     idempotency_key TEXT NOT NULL UNIQUE,
     amount NUMERIC(10,2) NOT NULL,
     status TEXT NOT NULL CHECK (status IN ('pending','paid','failed','refunded'))
 );
+"""
+
+
+def upgrade():
+    for statement in TABLES.split(";"):
+        if statement.strip():
+            op.execute(statement)
+
+
+def downgrade():
+    for name in ["payments", "order_items", "orders", "menu_items", "restaurants", "users"]:
+        op.execute(f"DROP TABLE {name}")

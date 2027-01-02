@@ -1,17 +1,17 @@
 from decimal import Decimal
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import text
-from sqlalchemy.exc import IntegrityError
 
+from app import auth
 from app.database import engine
 
 app = FastAPI(title="Food Delivery API")
+app.include_router(auth.router)
 
 
 class RestaurantIn(BaseModel):
-    owner_id: int  # temporary: will come from login later
     name: str = Field(min_length=1)
     address: str = Field(min_length=1)
 
@@ -28,16 +28,14 @@ def health():
 
 
 @app.post("/restaurants", status_code=201)
-def add_restaurant(data: RestaurantIn):
+def add_restaurant(data: RestaurantIn, user: dict = Depends(auth.restaurant_user)):
     sql = text(
         "INSERT INTO restaurants (owner_id, name, address) "
         "VALUES (:owner_id, :name, :address) RETURNING *"
     )
-    try:
-        with engine.begin() as conn:
-            return dict(conn.execute(sql, data.model_dump()).mappings().one())
-    except IntegrityError:
-        raise HTTPException(400, "owner_id does not exist")
+    with engine.begin() as conn:
+        params = {**data.model_dump(), "owner_id": user["id"]}
+        return dict(conn.execute(sql, params).mappings().one())
 
 
 @app.get("/restaurants")
@@ -48,17 +46,22 @@ def list_restaurants():
 
 
 @app.post("/restaurants/{restaurant_id}/menu", status_code=201)
-def add_menu_item(restaurant_id: int, data: MenuItemIn):
+def add_menu_item(
+    restaurant_id: int, data: MenuItemIn, user: dict = Depends(auth.restaurant_user)
+):
     sql = text(
         "INSERT INTO menu_items (restaurant_id, name, price, is_veg) "
         "VALUES (:restaurant_id, :name, :price, :is_veg) RETURNING *"
     )
-    try:
-        with engine.begin() as conn:
-            params = {**data.model_dump(), "restaurant_id": restaurant_id}
-            return dict(conn.execute(sql, params).mappings().one())
-    except IntegrityError:
-        raise HTTPException(404, "Restaurant not found")
+    owner_sql = text("SELECT owner_id FROM restaurants WHERE id = :id")
+    with engine.begin() as conn:
+        owner_id = conn.execute(owner_sql, {"id": restaurant_id}).scalar()
+        if owner_id is None:
+            raise HTTPException(404, "Restaurant not found")
+        if owner_id != user["id"]:
+            raise HTTPException(403, "This is not your restaurant")
+        params = {**data.model_dump(), "restaurant_id": restaurant_id}
+        return dict(conn.execute(sql, params).mappings().one())
 
 
 @app.get("/restaurants/{restaurant_id}/menu")
